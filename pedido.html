@@ -40,19 +40,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
     <input type="text" id="nome" maxlength="60" required>
     <label class="f" for="tel">Seu WhatsApp com DDD</label>
     <input type="tel" id="tel" maxlength="20" required>
-    <label class="f" for="foto">Selfie tirada agora</label>
-    <input type="file" id="foto" accept="image/*" capture="user" required>
-    <img id="previa" alt="Sua selfie" hidden>
-    <label class="op"><input type="checkbox" required> Tenho 18 anos ou mais e autorizo o envio da minha foto para a segurança deste pedido.</label>
+    <label class="op"><input type="checkbox" required> Tenho 18 anos ou mais e vou enviar uma selfie na conversa para a segurança deste pedido.</label>
     <p id="erro" role="alert"></p>
     <button>Revisar pedido</button>
   </form>
   <div id="resultado" hidden>
     <pre id="resumo"></pre>
-    <button type="button" id="enviar">Enviar pedido com selfie</button>
-    <p>Escolha o WhatsApp e o contato <b id="destino"></b>. O pedido só vale depois da nossa confirmação.</p>
-    <a id="alt" class="bt wa" target="_blank" rel="noopener">Não funcionou? Abrir a conversa</a>
-    <p>Por essa opção, anexe a selfie na conversa.</p>
+    <a id="enviar" class="bt wa" target="_blank" rel="noopener">Enviar pedido pelo WhatsApp</a>
+    <p><b>Depois de enviar, toque na câmera da conversa e mande uma selfie.</b> O pedido só vale com a selfie e a nossa confirmação.</p>
     <button type="button" id="voltar">Corrigir pedido</button>
   </div>
 </section>
@@ -125,12 +120,6 @@ $("busca").oninput = () => {
 };
 $("busca").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
 
-$("foto").onchange = () => {
-  const f = $("foto").files[0];
-  $("previa").hidden = !f;
-  if (f) $("previa").src = URL.createObjectURL(f);
-};
-
 $("form").addEventListener("submit", e => {
   e.preventDefault();
   const itens = escolhidos();
@@ -147,21 +136,15 @@ $("form").addEventListener("submit", e => {
     "",
     "Nome: " + $("nome").value.trim(),
     "WhatsApp: " + $("tel").value.trim(),
-    "Maior de 18 e foto autorizada: sim"
+    "Maior de 18: sim",
+    "Vou enviar a selfie em seguida."
   ].join("\n");
   $("resumo").textContent = texto;
-  $("alt").href = `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
-  $("destino").textContent = "CH Geladas, +" + wa;
+  $("enviar").href = `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
   $("form").hidden = true;
   $("resultado").hidden = false;
   scrollTo(0, 0);
 });
-
-$("enviar").onclick = async () => {
-  const dados = { text: texto, files: [$("foto").files[0]] };
-  if (!navigator.canShare || !navigator.canShare(dados)) { alert("Este celular não envia a foto por aqui. Use o botão Abrir a conversa."); return; }
-  try { await navigator.share(dados); } catch (e) { if (e.name !== "AbortError") alert("Não foi possível enviar. Use o botão Abrir a conversa."); }
-};
 
 $("voltar").onclick = () => { $("resultado").hidden = true; $("form").hidden = false; };
 
