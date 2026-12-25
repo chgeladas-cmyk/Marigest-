@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedido ou reclamação | CH Geladas</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef4f6;--card:#fff;--tx:#0d2b36;--ln:#b9d0d8;--ac:#f2b705}
+@media (prefers-color-scheme:dark){:root{--bg:#091a21;--card:#112a34;--tx:#e8f4f7;--ln:#2d5563}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:20px}
+h1{margin:0 0 4px;font-size:1.7rem;border-bottom:6px solid var(--ac);padding-bottom:8px}
+fieldset{background:var(--card);border:1px solid var(--ln);border-radius:10px;margin:16px 0;padding:12px}
+legend{font-weight:700;float:left;width:100%;margin-bottom:6px}
+label.op{display:flex;gap:10px;align-items:center;padding:8px 0;clear:both}
+input[type=radio]{width:20px;height:20px;accent-color:#0a7f99}
+textarea,input[type=tel]{width:100%;padding:10px;font:inherit;border:1px solid var(--ln);border-radius:8px;background:var(--card);color:var(--tx)}
+button,a.bt{display:block;width:100%;margin:12px 0;padding:14px;border:0;border-radius:10px;background:var(--ac);color:#1b1500;font:700 1.05rem system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+a.bt.wa{background:#25d366}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px dashed var(--ln);border-radius:10px;padding:14px;font:inherit}
+#qr{background:#fff;padding:16px;width:max-content;margin:16px auto}
+#erro{font-weight:700}
+[hidden]{display:none!important}
+@media print{body{background:#fff;color:#000}.np{display:none!important}main{text-align:center}}
+</style>
+</head>
+<body>
+<main>
+
+<section id="menu" hidden>
+  <h1>CH Geladas</h1>
+  <p>O que você quer fazer?</p>
+  <a class="bt" id="irPedido">Fazer pedido</a>
+  <button type="button" id="irReclamar">Fazer reclamação</button>
+</section>
+
+<section id="cliente" hidden>
+  <h1>CH Geladas</h1>
+  <p>Conte como foi o atendimento no balcão.</p>
+  <form id="form">
+    <div id="perguntas"></div>
+    <label for="livre"><b>Reclamação livre</b> (opcional)</label>
+    <textarea id="livre" rows="4" maxlength="800"></textarea>
+    <p id="erro" role="alert"></p>
+    <button>Gerar laudo</button>
+  </form>
+  <div id="resultado" hidden>
+    <pre id="laudo"></pre>
+    <a id="enviar" class="bt wa" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
+    <button type="button" id="voltar">Corrigir respostas</button>
+  </div>
+</section>
+
+<section id="config" hidden>
+  <h1>Gerar QR code</h1>
+  <p class="np">Digite o WhatsApp que vai receber as reclamações, com DDD.</p>
+  <input class="np" type="tel" id="fone" placeholder="(71) 99999-9999">
+  <button class="np" type="button" id="gerar">Gerar QR code</button>
+  <p id="aviso" role="alert"></p>
+  <div id="saida" hidden>
+    <h2>Pedido ou reclamação? Aponte a câmera</h2>
+    <div id="qr"></div>
+    <p>CH Geladas</p>
+    <button class="np" type="button" onclick="window.print()">Imprimir</button>
+    <a class="np" id="testar">Testar página</a>
+  </div>
+</section>
+
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const PERGUNTAS = [
+  ["Tempo de espera", "Quanto tempo esperou para ser atendido?", ["Fui atendido logo", "Demorou um pouco", "Demorou muito"]],
+  ["Cordialidade", "Como foi tratado pelo atendente?", ["Bem tratado", "Com pouca atenção", "Mal tratado"]],
+  ["Pedido", "O pedido veio certo?", ["Veio certo", "Faltou item", "Veio trocado"]],
+  ["Atenção", "O atendente deu atenção ao seu pedido?", ["Deu atenção", "Estava distraído", "Me ignorou"]],
+  ["Cobrança", "O valor e o troco estavam certos?", ["Tudo certo", "Tive dúvida no valor", "Cobrança ou troco errado"]],
+  ["Dúvidas", "Suas dúvidas foram resolvidas?", ["Sim ou não tive dúvidas", "Só em parte", "Não foram resolvidas"]]
+];
+const $ = id => document.getElementById(id);
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+const wa = (new URLSearchParams(location.search).get("wa") || "").replace(/\D/g, "");
+
+PERGUNTAS.forEach(([titulo, pergunta, opcoes], i) => {
+  const fs = el("fieldset", {});
+  fs.append(el("legend", { textContent: pergunta }));
+  opcoes.forEach((op, nivel) => {
+    const lb = el("label", { className: "op" });
+    lb.append(el("input", { type: "radio", name: "p" + i, value: nivel }), op);
+    fs.append(lb);
+  });
+  $("perguntas").append(fs);
+});
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const linhas = [];
+  let pontos = 0, graves = 0;
+  for (let i = 0; i < PERGUNTAS.length; i++) {
+    const m = document.querySelector(`input[name="p${i}"]:checked`);
+    if (!m) { $("erro").textContent = "Responda: " + PERGUNTAS[i][1]; return; }
+    const n = Number(m.value);
+    pontos += n;
+    if (n === 2) graves++;
+    linhas.push(`${["✅", "⚠️", "❌"][n]} ${PERGUNTAS[i][0]}: ${PERGUNTAS[i][2][n]}`);
+  }
+  $("erro").textContent = "";
+  const situacao = graves ? "GRAVE" : pontos ? "ATENÇÃO" : "SEM FALHAS NAS PERGUNTAS";
+  const agora = new Date();
+  const texto = [
+    "*LAUDO DE ATENDIMENTO NO BALCÃO*",
+    "CH Geladas",
+    "Protocolo: " + agora.getTime().toString(36).toUpperCase(),
+    "Data: " + agora.toLocaleString("pt-BR"),
+    "",
+    ...linhas,
+    "",
+    "Situação: " + situacao,
+    "Pontos de falha: " + pontos + " de " + PERGUNTAS.length * 2,
+    "",
+    "Reclamação livre: " + ($("livre").value.trim() || "não informada")
+  ].join("\n");
+  $("laudo").textContent = texto;
+  $("enviar").href = `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
+  $("form").hidden = true;
+  $("resultado").hidden = false;
+  scrollTo(0, 0);
+});
+
+$("voltar").onclick = () => { $("resultado").hidden = true; $("form").hidden = false; };
+
+$("gerar").onclick = () => {
+  let n = $("fone").value.replace(/\D/g, "");
+  if (n.length === 10 || n.length === 11) n = "55" + n;
+  if (!/^55\d{10,11}$/.test(n)) { $("aviso").textContent = "Número inválido. Informe DDD e número."; return; }
+  if (!location.protocol.startsWith("http")) { $("aviso").textContent = "Publique a página na internet antes de gerar o QR code."; return; }
+  if (typeof QRCode === "undefined") { $("aviso").textContent = "Sem conexão para carregar o gerador. Recarregue a página."; return; }
+  const url = location.origin + location.pathname + "?wa=" + n;
+  $("aviso").textContent = "";
+  $("qr").replaceChildren();
+  new QRCode($("qr"), { text: url, width: 240, height: 240 });
+  $("testar").href = url;
+  $("saida").hidden = false;
+};
+
+$("irPedido").href = "pedido.html?wa=" + wa;
+$("irReclamar").onclick = () => { $("menu").hidden = true; $("cliente").hidden = false; };
+$(/^55\d{10,11}$/.test(wa) ? "menu" : "config").hidden = false;
+</script>
+</body>
+</html>
