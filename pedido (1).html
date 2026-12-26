@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedido no balcão | CH Geladas</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef4f6;--card:#fff;--tx:#0d2b36;--ln:#b9d0d8;--ac:#f2b705}
+@media (prefers-color-scheme:dark){:root{--bg:#091a21;--card:#112a34;--tx:#e8f4f7;--ln:#2d5563}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:20px}
+h1{margin:0 0 4px;font-size:1.7rem;border-bottom:6px solid var(--ac);padding-bottom:8px}
+fieldset{background:var(--card);border:1px solid var(--ln);border-radius:10px;margin:16px 0;padding:12px}
+legend{font-weight:700;float:left;width:100%;margin-bottom:6px}
+label.op{display:flex;gap:10px;align-items:center;padding:8px 0;clear:both}
+input[type=radio]{width:20px;height:20px;accent-color:#0a7f99}
+textarea,input[type=tel],input[type=text],input[type=number]{width:100%;padding:10px;font:inherit;border:1px solid var(--ln);border-radius:8px;background:var(--card);color:var(--tx)}
+button,a.bt{display:block;width:100%;margin:12px 0;padding:14px;border:0;border-radius:10px;background:var(--ac);color:#1b1500;font:700 1.05rem system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+a.bt.wa{background:#25d366}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px dashed var(--ln);border-radius:10px;padding:14px;font:inherit}
+#qr{background:#fff;padding:16px;width:max-content;margin:16px auto}
+#erro{font-weight:700}
+[hidden]{display:none!important}
+@media print{body{background:#fff;color:#000}.np{display:none!important}main{text-align:center}}
+.it{display:flex;justify-content:space-between;align-items:center;margin:8px 0}.it input{width:58px;text-align:center}.it span{flex:1;padding-right:8px}.it button{width:44px;margin:0 4px;padding:9px 0}label.f{display:block;margin:14px 0 4px;font-weight:700}#previa{max-width:160px;border-radius:10px;display:block;margin:10px 0}
+#itens{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#itens button{margin:0;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font-weight:600;font-size:.95rem}#itens button.sel{border:3px solid var(--ac)}
+.alerta{background:#c40000;color:#fff;border:4px solid #ffdf00;border-radius:10px;padding:16px;margin:16px 0;font-weight:800;font-size:1.2rem;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<section id="cliente" hidden>
+  <h1>CH Geladas</h1>
+  <p>Faça seu pedido no balcão.</p>
+  <form id="form">
+    <fieldset><legend>Produtos</legend><input type="text" id="busca" placeholder="Buscar produto" style="clear:both"><div id="itens"><p>Carregando produtos...</p></div><div id="carrinho"></div><p><b id="total"></b></p></fieldset>
+    <label class="f" for="det">Observações (opcional)</label>
+    <textarea id="det" rows="3" maxlength="500"></textarea>
+    <label class="f" for="nome">Seu nome</label>
+    <input type="text" id="nome" maxlength="60" required>
+    <label class="f" for="tel">Seu WhatsApp com DDD</label>
+    <input type="tel" id="tel" maxlength="20" required>
+    <label class="op"><input type="checkbox" required> Tenho 18 anos ou mais e vou enviar uma selfie na conversa para a segurança deste pedido.</label>
+    <p id="erro" role="alert"></p>
+    <button>Revisar pedido</button>
+  </form>
+  <div id="resultado" hidden>
+    <pre id="resumo"></pre>
+    <div class="alerta" role="alert">⚠️ ATENÇÃO! SEM SELFIE, SEU PEDIDO NÃO SERÁ APROVADO!<br>Depois de enviar, toque na câmera 📷 da conversa e mande sua selfie.</div>
+    <a id="enviar" class="bt wa" target="_blank" rel="noopener">Enviar pedido pelo WhatsApp</a>
+    <button type="button" id="voltar">Corrigir pedido</button>
+  </div>
+</section>
+<section id="config" hidden>
+  <h1>Gerar QR code</h1>
+  <p class="np">Digite o WhatsApp que vai receber os pedidos, com DDD.</p>
+  <input class="np" type="tel" id="fone" placeholder="(71) 99999-9999">
+  <button class="np" type="button" id="gerar">Gerar QR code</button>
+  <p id="aviso" role="alert"></p>
+  <div id="saida" hidden>
+    <h2>Faça seu pedido aqui</h2>
+    <div id="qr"></div>
+    <p>Aponte a câmera. CH Geladas</p>
+    <button class="np" type="button" onclick="window.print()">Imprimir</button>
+    <a class="np" id="testar">Testar formulário</a>
+  </div>
+</section>
+
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+const wa = (new URLSearchParams(location.search).get("wa") || "").replace(/\D/g, "");
+let codigo = "", texto = "";
+
+const brl = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const semAcento = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+let linhas = [];
+
+const escolhidos = () => linhas.filter(l => l.q > 0);
+
+function atualizar() {
+  linhas.forEach(l => {
+    l.linha.classList.toggle("sel", l.q > 0);
+    l.linha.textContent = (l.q ? l.q + " x " : "") + l.nome + " · " + brl(l.preco);
+  });
+  $("carrinho").replaceChildren(...escolhidos().map(l => {
+    const d = el("div", { className: "it" });
+    d.append(el("span", { textContent: l.q + " x " + l.nome }), el("button", { type: "button", textContent: "−", onclick: () => { l.q--; atualizar(); } }));
+    return d;
+  }));
+  const t = escolhidos().reduce((s, l) => s + l.q * l.preco, 0);
+  $("total").textContent = t ? "Total: " + brl(t) : "";
+}
+
+async function carregar() {
+  try {
+    const r = await fetch("produtos.json", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    const { produtos } = await r.json();
+    $("itens").replaceChildren();
+    produtos.forEach(p => p.opcoes.forEach(o => {
+      const nome = p.nome + (o.rotulo === "Unidade" ? "" : " (" + o.rotulo + ")");
+      const item = { nome, preco: o.preco, q: 0, chave: semAcento(nome + " " + p.categoria) };
+      item.linha = el("button", { type: "button", onclick: () => { item.q = Math.min(99, item.q + 1); atualizar(); } });
+      $("itens").append(item.linha);
+      linhas.push(item);
+    }));
+    atualizar();
+  } catch (e) {
+    $("itens").replaceChildren(el("p", { textContent: "Não foi possível carregar os produtos. Recarregue a página ou chame no WhatsApp." }));
+  }
+}
+carregar();
+
+$("busca").oninput = () => {
+  const t = semAcento($("busca").value.trim());
+  linhas.forEach(l => { l.linha.hidden = !l.chave.includes(t); });
+};
+$("busca").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const itens = escolhidos();
+  if (!itens.length) { $("erro").textContent = "Escolha pelo menos um produto."; return; }
+  $("erro").textContent = "";
+  codigo = codigo || Date.now().toString(36).toUpperCase();
+  texto = [
+    "*PEDIDO NO BALCÃO " + codigo + "*",
+    new Date().toLocaleString("pt-BR"),
+    "",
+    ...itens.map(l => l.q + " x " + l.nome + " = " + brl(l.q * l.preco)),
+    "Total: " + brl(itens.reduce((s, l) => s + l.q * l.preco, 0)),
+    "Observações: " + ($("det").value.trim() || "nenhuma"),
+    "",
+    "Nome: " + $("nome").value.trim(),
+    "WhatsApp: " + $("tel").value.trim(),
+    "Maior de 18: sim",
+    "",
+    "🔴 *ATENÇÃO: ENVIE SUA SELFIE AGORA! Sem selfie o pedido NÃO será aprovado.*"
+  ].join("\n");
+  $("resumo").textContent = texto;
+  $("enviar").href = `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
+  $("form").hidden = true;
+  $("resultado").hidden = false;
+  scrollTo(0, 0);
+});
+
+$("voltar").onclick = () => { $("resultado").hidden = true; $("form").hidden = false; };
+
+$("gerar").onclick = () => {
+  let n = $("fone").value.replace(/\D/g, "");
+  if (n.length === 10 || n.length === 11) n = "55" + n;
+  if (!/^55\d{10,11}$/.test(n)) { $("aviso").textContent = "Número inválido. Informe DDD e número."; return; }
+  if (!location.protocol.startsWith("http")) { $("aviso").textContent = "Publique a página na internet antes de gerar o QR code."; return; }
+  if (typeof QRCode === "undefined") { $("aviso").textContent = "Sem conexão para carregar o gerador. Recarregue a página."; return; }
+  const url = location.origin + location.pathname + "?wa=" + n;
+  $("aviso").textContent = "";
+  $("qr").replaceChildren();
+  new QRCode($("qr"), { text: url, width: 240, height: 240 });
+  $("testar").href = url;
+  $("saida").hidden = false;
+};
+
+$(/^55\d{10,11}$/.test(wa) ? "cliente" : "config").hidden = false;
+</script>
+</body>
+</html>
