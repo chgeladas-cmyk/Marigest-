@@ -23,6 +23,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
 #erro{font-weight:700}
 [hidden]{display:none!important}
 @media print{body{background:#fff;color:#000}.np{display:none!important}main{text-align:center}}
+.status{border-radius:10px;padding:14px;margin:12px 0;text-align:center;font-weight:800;font-size:1.15rem;color:#fff;background:#666}.status.on{background:#137a2f}.status.off{background:#c40000}
 </style>
 </head>
 <body>
@@ -30,6 +31,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
 
 <section id="menu" hidden>
   <h1>CH Geladas</h1>
+  <div class="status">Verificando...</div>
   <p>O que você quer fazer?</p>
   <a class="bt" id="irPedido">Fazer pedido</a>
   <button type="button" id="irReclamar">Fazer reclamação</button>
@@ -42,6 +44,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
     <div id="perguntas"></div>
     <label for="livre"><b>Reclamação livre</b> (opcional)</label>
     <textarea id="livre" rows="4" maxlength="800"></textarea>
+    <button type="button" id="gravar">🎤 Falar em vez de digitar</button>
+    <p id="voz" role="status"></p>
     <p id="erro" role="alert"></p>
     <button>Gerar laudo</button>
   </form>
@@ -78,6 +82,21 @@ const PERGUNTAS = [
   ["Cobrança", "O valor e o troco estavam certos?", ["Tudo certo", "Tive dúvida no valor", "Cobrança ou troco errado"]],
   ["Dúvidas", "Suas dúvidas foram resolvidas?", ["Sim ou não tive dúvidas", "Só em parte", "Não foram resolvidas"]]
 ];
+async function lerLoja() {
+  try {
+    const r = await fetch("loja.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    const loja = await r.json();
+    document.querySelectorAll(".status").forEach(d => {
+      d.textContent = loja.online ? "🟢 ONLINE: recebendo pedidos" : "🔴 OFFLINE: não estamos recebendo pedidos agora";
+      d.className = "status " + (loja.online ? "on" : "off");
+    });
+    return loja;
+  } catch (e) {
+    document.querySelectorAll(".status").forEach(d => { d.textContent = "Status não verificado. Aguarde nossa confirmação."; });
+    return { online: true, taxa: 0 };
+  }
+}
 const $ = id => document.getElementById(id);
 const el = (tag, props) => Object.assign(document.createElement(tag), props);
 const wa = (new URLSearchParams(location.search).get("wa") || "").replace(/\D/g, "");
@@ -143,6 +162,27 @@ $("gerar").onclick = () => {
   $("testar").href = url;
   $("saida").hidden = false;
 };
+
+lerLoja();
+const Voz = window.SpeechRecognition || window.webkitSpeechRecognition;
+let ouvindo = null;
+if (!Voz) { $("gravar").hidden = true; $("voz").textContent = "Para falar, use o microfone do teclado do seu celular."; }
+const parar = () => { if (ouvindo) ouvindo.stop(); };
+$("gravar").onclick = () => {
+  if (ouvindo) { parar(); return; }
+  const r = new Voz();
+  r.lang = "pt-BR";
+  r.continuous = true;
+  r.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++)
+      if (e.results[i].isFinal) $("livre").value = ($("livre").value + " " + e.results[i][0].transcript.trim()).trim().slice(0, 800);
+  };
+  r.onerror = () => { $("voz").textContent = "Não consegui ouvir. Libere o microfone ou use o microfone do teclado."; };
+  r.onend = () => { ouvindo = null; $("gravar").textContent = "🎤 Falar em vez de digitar"; };
+  try { r.start(); ouvindo = r; $("gravar").textContent = "⏹ Parar gravação"; $("voz").textContent = "Ouvindo... fale e depois toque em parar."; }
+  catch (e) { $("voz").textContent = "Não foi possível abrir o microfone."; }
+};
+$("form").addEventListener("submit", parar, true);
 
 $("irPedido").href = "pedido.html?wa=" + wa;
 $("irReclamar").onclick = () => { $("menu").hidden = true; $("cliente").hidden = false; };

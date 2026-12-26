@@ -26,17 +26,28 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
 .it{display:flex;justify-content:space-between;align-items:center;margin:8px 0}.it input{width:58px;text-align:center}.it span{flex:1;padding-right:8px}.it button{width:44px;margin:0 4px;padding:9px 0}label.f{display:block;margin:14px 0 4px;font-weight:700}#previa{max-width:160px;border-radius:10px;display:block;margin:10px 0}
 #itens{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#itens button{margin:0;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font-weight:600;font-size:.95rem}#itens button.sel{border:3px solid var(--ac)}
 .alerta{background:#c40000;color:#fff;border:4px solid #ffdf00;border-radius:10px;padding:16px;margin:16px 0;font-weight:800;font-size:1.2rem;text-align:center}
+.status{border-radius:10px;padding:14px;margin:12px 0;text-align:center;font-weight:800;font-size:1.15rem;color:#fff;background:#666}.status.on{background:#137a2f}.status.off{background:#c40000}#barra{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:2px solid var(--ac);padding:8px 16px calc(8px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;justify-content:space-between;font-weight:800}#barra button{width:auto;margin:0;padding:12px 18px}main{padding-bottom:100px}
 </style>
 </head>
 <body>
 <main>
 <section id="cliente" hidden>
   <h1>CH Geladas</h1>
+  <div class="status">Verificando...</div>
   <p>Faça seu pedido no balcão.</p>
   <form id="form">
     <fieldset><legend>Produtos</legend><input type="text" id="busca" placeholder="Buscar produto" style="clear:both"><div id="itens"><p>Carregando produtos...</p></div><div id="carrinho"></div><p><b id="total"></b></p></fieldset>
     <label class="f" for="det">Observações (opcional)</label>
     <textarea id="det" rows="3" maxlength="500"></textarea>
+    <label class="op" id="entregaBox" hidden><input type="checkbox" id="entrega"> <span id="entregaTxt"></span></label>
+    <div id="endBox" hidden><label class="f" for="end">Endereço para entrega</label><input type="text" id="end" maxlength="150"></div>
+    <fieldset id="pag"><legend>Forma de pagamento</legend>
+      <label class="op"><input type="radio" name="pag" value="Pix" required> Pix</label>
+      <label class="op"><input type="radio" name="pag" value="Cartão de débito"> Cartão de débito</label>
+      <label class="op"><input type="radio" name="pag" value="Cartão de crédito"> Cartão de crédito</label>
+      <label class="op"><input type="radio" name="pag" value="Dinheiro"> Dinheiro</label>
+      <div id="dinBox" hidden><label class="f" for="din">Vai pagar com quanto?</label><input type="number" id="din" min="0" step="0.01" inputmode="decimal"><p><b id="troco"></b></p></div>
+    </fieldset>
     <label class="f" for="nome">Seu nome</label>
     <input type="text" id="nome" maxlength="60" required>
     <label class="f" for="tel">Seu WhatsApp com DDD</label>
@@ -45,6 +56,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
     <p id="erro" role="alert"></p>
     <button>Revisar pedido</button>
   </form>
+  <div id="barra" hidden><span id="barraTotal"></span><button type="button" id="finalizar">Finalizar</button></div>
   <div id="resultado" hidden>
     <pre id="resumo"></pre>
     <div class="alerta" role="alert">⚠️ ATENÇÃO! SEM SELFIE, SEU PEDIDO NÃO SERÁ APROVADO!<br>Depois de enviar, toque na câmera 📷 da conversa e mande sua selfie.</div>
@@ -70,6 +82,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1p
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
+async function lerLoja() {
+  try {
+    const r = await fetch("loja.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    const loja = await r.json();
+    document.querySelectorAll(".status").forEach(d => {
+      d.textContent = loja.online ? "🟢 ONLINE: recebendo pedidos" : "🔴 OFFLINE: não estamos recebendo pedidos agora";
+      d.className = "status " + (loja.online ? "on" : "off");
+    });
+    return loja;
+  } catch (e) {
+    document.querySelectorAll(".status").forEach(d => { d.textContent = "Status não verificado. Aguarde nossa confirmação."; });
+    return { online: true, taxa: 0 };
+  }
+}
 const $ = id => document.getElementById(id);
 const el = (tag, props) => Object.assign(document.createElement(tag), props);
 const wa = (new URLSearchParams(location.search).get("wa") || "").replace(/\D/g, "");
@@ -91,9 +118,38 @@ function atualizar() {
     d.append(el("span", { textContent: l.q + " x " + l.nome }), el("button", { type: "button", textContent: "−", onclick: () => { l.q--; atualizar(); } }));
     return d;
   }));
-  const t = escolhidos().reduce((s, l) => s + l.q * l.preco, 0);
+  const t = total();
   $("total").textContent = t ? "Total: " + brl(t) : "";
+  $("barra").hidden = !t;
+  $("barraTotal").textContent = "Total: " + brl(t);
+  const din = Number($("din").value);
+  $("troco").textContent = !din || !t ? "" : din >= t ? "Levar de troco: " + brl(din - t) : "Faltam " + brl(t - din);
 }
+
+let loja = { online: true, taxa: 0 };
+const taxa = () => $("entrega").checked ? Number(loja.taxa) || 0 : 0;
+const total = () => { const itens = escolhidos().reduce((s, l) => s + l.q * l.preco, 0); return itens ? Math.round((itens + taxa()) * 100) / 100 : 0; };
+
+async function atualizarLoja() {
+  loja = await lerLoja();
+  $("entregaBox").hidden = !(Number(loja.taxa) > 0);
+  if ($("entregaBox").hidden) $("entrega").checked = false;
+  $("entregaTxt").textContent = "Quero entrega (taxa de deslocamento " + brl(Number(loja.taxa) || 0) + ")";
+  atualizar();
+}
+atualizarLoja();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarLoja(); });
+
+$("entrega").onchange = () => { $("endBox").hidden = !$("entrega").checked; $("end").required = $("entrega").checked; atualizar(); };
+$("pag").onchange = () => {
+  const dinheiro = document.querySelector('input[name="pag"]:checked')?.value === "Dinheiro";
+  $("dinBox").hidden = !dinheiro;
+  $("din").required = dinheiro;
+  if (!dinheiro) $("din").value = "";
+  atualizar();
+};
+$("din").oninput = atualizar;
+$("finalizar").onclick = () => $("carrinho").scrollIntoView({ behavior: "smooth" });
 
 async function carregar() {
   try {
@@ -121,10 +177,15 @@ $("busca").oninput = () => {
 };
 $("busca").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
 
-$("form").addEventListener("submit", e => {
+$("form").addEventListener("submit", async e => {
   e.preventDefault();
+  await atualizarLoja();
+  if (!loja.online) { $("erro").textContent = "Estamos OFFLINE. Não é possível enviar o pedido agora."; return; }
   const itens = escolhidos();
   if (!itens.length) { $("erro").textContent = "Escolha pelo menos um produto."; return; }
+  const pag = document.querySelector('input[name="pag"]:checked').value;
+  const din = Number($("din").value);
+  if (pag === "Dinheiro" && din < total()) { $("erro").textContent = "O valor em dinheiro é menor que o total."; return; }
   $("erro").textContent = "";
   codigo = codigo || Date.now().toString(36).toUpperCase();
   texto = [
@@ -132,7 +193,10 @@ $("form").addEventListener("submit", e => {
     new Date().toLocaleString("pt-BR"),
     "",
     ...itens.map(l => l.q + " x " + l.nome + " = " + brl(l.q * l.preco)),
-    "Total: " + brl(itens.reduce((s, l) => s + l.q * l.preco, 0)),
+    ...(taxa() ? ["Taxa de deslocamento: " + brl(taxa()), "Endereço: " + $("end").value.trim()] : []),
+    "*Total: " + brl(total()) + "*",
+    "Pagamento: " + pag,
+    ...(pag === "Dinheiro" ? ["Vai pagar com: " + brl(din), "Troco: " + brl(din - total())] : []),
     "Observações: " + ($("det").value.trim() || "nenhuma"),
     "",
     "Nome: " + $("nome").value.trim(),
@@ -144,11 +208,12 @@ $("form").addEventListener("submit", e => {
   $("resumo").textContent = texto;
   $("enviar").href = `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
   $("form").hidden = true;
+  $("barra").hidden = true;
   $("resultado").hidden = false;
   scrollTo(0, 0);
 });
 
-$("voltar").onclick = () => { $("resultado").hidden = true; $("form").hidden = false; };
+$("voltar").onclick = () => { $("resultado").hidden = true; $("form").hidden = false; atualizar(); };
 
 $("gerar").onclick = () => {
   let n = $("fone").value.replace(/\D/g, "");
